@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+service=$1
+registry=$2
+shift 2
+request=("$@")
+exec 9>release.lock
+flock -w 240 9
+printf -v LIGHTHOUSE_IMAGE '%s@sha256:%064d' "$registry" 0
+export LIGHTHOUSE_IMAGE
+compose=(docker compose --project-name "lighthouse-$service" --file compose.yaml)
+state() {
+  local containers image
+  containers=$("${compose[@]}" ps --all -q "$service") || return 1
+  if [[ -z "$containers" ]]; then
+    echo absent
+    return
+  fi
+  [[ "$containers" != *$'\n'* ]] || return 1
+  image=$(docker inspect --format '{{.Config.Image}}' "$containers") || return 1
+  [[ "$image" == "$registry@"* && "${image#*@}" =~ ^sha256:[0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "${image#*@}"
+}
+actual=$(state)
+if [[ ${request[0]} == current ]]; then
+  echo "$actual"
+  exit
+fi
+expected=${request[1]}
+desired=${request[2]}
+[[ "$actual" == "$expected" || "$actual" == "$desired" ]] || { echo 'Replica state changed' >&2; exit 1; }
+if [[ "$desired" == absent ]]; then
+  [[ "$actual" == absent ]] || "${compose[@]}" rm --stop --force "$service"
+  [[ $(state) == absent ]]
+  exit
+fi
+export LIGHTHOUSE_IMAGE="$registry@$desired"
+if ! docker image inspect "$LIGHTHOUSE_IMAGE" >/dev/null 2>&1; then
+  docker pull "$LIGHTHOUSE_IMAGE" >&2
+fi
+configured=$("${compose[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
+[[ "$configured" == "$LIGHTHOUSE_IMAGE" ]] || { echo 'Compose image mismatch' >&2; exit 1; }
+"${compose[@]}" up --no-build --pull never --no-deps --detach --wait --wait-timeout 90 "$service" >&2
+[[ $(state) == "$desired" ]]
+container=$("${compose[@]}" ps -q "$service")
+[[ $(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container") == healthy ]]

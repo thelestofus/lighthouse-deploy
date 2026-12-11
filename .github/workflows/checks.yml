@@ -1,0 +1,24 @@
+name: Validate deploy configuration
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan Git history
+        run: |
+          docker run --rm --network none --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE:/src:ro" \
+            zricethezav/gitleaks@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854 git --redact --log-opts=--all /src
+      - run: shellcheck runner/listen targets/release targets/compose-release targets/ssh-command tests/compose-rollout
+      - run: python3 -m unittest discover -s tests -v
+      - run: LIGHTHOUSE_IMAGE=frontend-validation docker compose -f targets/frontend.compose.yaml config --quiet
+      - run: tests/compose-rollout

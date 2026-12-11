@@ -1,0 +1,12 @@
+services:
+  frontend:
+    image: ${LIGHTHOUSE_IMAGE:?Set the approved frontend image}
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8080:8080"

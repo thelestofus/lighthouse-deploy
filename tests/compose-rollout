@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+scratch=$(mktemp -d)
+suffix=$(basename "$scratch" | tr '[:upper:]' '[:lower:]' | tr -cd '[:alnum:]')
+registry_id=$(docker run --rm -d -p 127.0.0.1::5000 registry:3@sha256:66d78699d82f4e3d727920a71d4eea2fca96629a9179a92e3e5374c93283fdf5)
+port=$(docker port "$registry_id" 5000/tcp | cut -d: -f2)
+registry="127.0.0.1:$port/lighthouse-test"
+cleanup() {
+  for host in vm01 vm03; do
+    if [[ -f "$scratch/$host/compose.yaml" ]]; then
+      LIGHTHOUSE_IMAGE="$registry:good" docker compose --project-name "lighthouse-ci-$suffix-$host" --file "$scratch/$host/compose.yaml" down >/dev/null
+    fi
+  done
+  docker stop "$registry_id" >/dev/null
+  rm -rf "$scratch"
+}
+trap cleanup EXIT
+for host in vm01 vm03; do
+  mkdir "$scratch/$host"
+  fail_on=never
+  if [[ "$host" == vm03 ]]; then fail_on=bad; fi
+  cat > "$scratch/$host/compose.yaml" <<YAML
+services:
+  ci-$suffix-$host:
+    image: \${LIGHTHOUSE_IMAGE:?Set image}
+    environment:
+      FAIL_ON: $fail_on
+YAML
+done
+cat > "$scratch/Dockerfile" <<'DOCKER'
+FROM busybox:1.37.0@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
+ARG REVISION
+RUN echo "$REVISION" > /revision
+CMD ["sleep", "3600"]
+HEALTHCHECK --interval=1s --timeout=2s --retries=1 CMD test "$(cat /revision)" != "$FAIL_ON"
+DOCKER
+for revision in good bad; do
+  docker build --quiet --build-arg "REVISION=$revision" --tag "$registry:$revision" "$scratch"
+  docker push "$registry:$revision" >/dev/null
+done
+PYTHONPATH="$root" python3 - "$root" "$scratch" "$suffix" "$registry" <<'PY'
+from pathlib import Path
+import subprocess
+import sys
+from rollout import deploy
+
+root, scratch, suffix, registry = sys.argv[1:]
+def run(*args, cwd=None):
+    return subprocess.check_output(args, cwd=cwd, text=True).strip()
+
+def execute(service, host, *command):
+    return run(str(Path(root) / "targets/compose-release"), f"ci-{suffix}-{host}",
+               registry, *command, cwd=Path(scratch) / host)
+
+def digest(tag):
+    return run("docker", "inspect", "--format", "{{index .RepoDigests 0}}", f"{registry}:{tag}").split("@")[1]
+
+good = digest("good")
+bad = digest("bad")
+assert execute("frontend", "vm01", "current") == "absent"
+deploy("frontend", good, execute)
+try:
+    deploy("frontend", bad, execute)
+except subprocess.CalledProcessError:
+    pass
+else:
+    raise SystemExit("Unhealthy release unexpectedly succeeded")
+for host in ("vm01", "vm03"):
+    assert execute("frontend", host, "current") == good
+    execute("frontend", host, "apply", good, "absent")
+    assert execute("frontend", host, "current") == "absent"
+PY

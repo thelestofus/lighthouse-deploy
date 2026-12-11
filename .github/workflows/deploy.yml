@@ -1,0 +1,44 @@
+name: Deploy approved digest
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        type: choice
+        options: [frontend, learning, compliance, integrations]
+        required: true
+      digest:
+        description: Scanned GHCR image digest
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: lighthouse-deploy
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ format('lighthouse-release-{0}-{1}', github.run_id, github.run_attempt) }}
+    timeout-minutes: 35
+    steps:
+      - name: Apply the operator-approved release
+        env:
+          SERVICE: ${{ inputs.service }}
+          DIGEST: ${{ inputs.digest }}
+        shell: python3 {0}
+        run: |
+          import os
+          import socket
+          service = os.environ["SERVICE"]
+          digest = os.environ["DIGEST"]
+          with socket.socket(socket.AF_UNIX) as connection:
+              connection.settimeout(1950)
+              connection.connect("/run/lighthouse-approval.sock")
+              connection.sendall(f"{service} {digest}\n".encode())
+              with connection.makefile("rb") as response:
+                  if response.readline(32) != b"HEALTHY\n":
+                      raise SystemExit("Release failed. Inspect the operator's rollout log.")
+          print(f"Healthy on both replicas: {service}@{digest}")

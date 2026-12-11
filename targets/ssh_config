@@ -1,0 +1,24 @@
+Host frontend-*
+    User lighthouse-frontend
+Host learning-*
+    User lighthouse-learning
+Host compliance-*
+    User lighthouse-compliance
+Host integrations-*
+    User lighthouse-integrations
+Host *-vm01
+    HostName 10.208.1.11
+Host *-vm02
+    HostName 10.208.1.24
+Host *-vm03
+    HostName 10.208.1.40
+Host *
+    BatchMode yes
+    StrictHostKeyChecking yes
+    UserKnownHostsFile /etc/lighthouse-deploy/known_hosts
+    GlobalKnownHostsFile /dev/null
+    IdentityFile /etc/lighthouse-deploy/keys/%r
+    IdentityAgent none
+    IdentitiesOnly yes
+    ClearAllForwardings yes
+    ForwardAgent no

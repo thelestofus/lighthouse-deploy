@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+service=${1:-}
+case "$service" in
+  frontend|learning|compliance|integrations) ;;
+  *) exit 64 ;;
+esac
+[[ $# == 2 ]] || exit 64
+read -r -a request <<< "$2"
+[[ ${request[*]} == "$2" ]] || exit 64
+valid_state='^(absent|sha256:[0-9a-f]{64})$'
+case "${request[0]:-}" in
+  current) [[ ${#request[@]} == 1 ]] || exit 64 ;;
+  apply)
+    [[ ${#request[@]} == 3 && ${request[1]} =~ $valid_state && ${request[2]} =~ $valid_state ]] || exit 64 ;;
+  *) exit 64 ;;
+esac
+
+helper=$(dirname "$(realpath "$0")")/compose-release
+cd "/etc/lighthouse-deploy/$service"
+exec "$helper" "$service" "ghcr.io/thelestofus/lighthouse-$service" "${request[@]}"

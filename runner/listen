@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+bundle=actions-runner-linux-x64-2.338.2.tar.gz
+curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 2 -o "$bundle" "https://github.com/actions/runner/releases/download/v2.338.2/$bundle"
+echo "baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40  $bundle" | sha256sum -c
+tar xzf "$bundle"
+rm "$bundle"
+[[ $(id -Gn) == github-runner && ! -w /var/run/docker.sock ]]
+read -rsp 'Repository runner registration token: ' ACTIONS_RUNNER_INPUT_TOKEN
+printf '\n'
+export ACTIONS_RUNNER_INPUT_TOKEN
+./config.sh --unattended --ephemeral --no-default-labels --url https://github.com/thelestofus/lighthouse-deploy --name "$1" --labels "$1"
+unset ACTIONS_RUNNER_INPUT_TOKEN
+exec ./run.sh
