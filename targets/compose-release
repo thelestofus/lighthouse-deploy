@@ -10,6 +10,12 @@ flock -w 240 9
 printf -v LIGHTHOUSE_IMAGE '%s@sha256:%064d' "$registry" 0
 export LIGHTHOUSE_IMAGE
 compose=(docker compose --project-name "lighthouse-$service" --file compose.yaml)
+if [[ -L installed-compose.yaml ]]; then
+  installed=$(realpath -e installed-compose.yaml)
+  exec 8<"$(dirname "$installed")"
+  flock -w 240 8
+  compose=(docker compose --file "$installed")
+fi
 state() {
   local containers image
   containers=$("${compose[@]}" ps --all -q "$service") || return 1
@@ -39,9 +45,12 @@ export LIGHTHOUSE_IMAGE="$registry@$desired"
 if ! docker image inspect "$LIGHTHOUSE_IMAGE" >/dev/null 2>&1; then
   docker pull "$LIGHTHOUSE_IMAGE" >&2
 fi
+if [[ -n ${installed:-} ]]; then
+  python3 "$(dirname "$(realpath "$0")")/pin_image.py" "$installed" "$registry" "$desired"
+fi
 configured=$("${compose[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
 [[ "$configured" == "$LIGHTHOUSE_IMAGE" ]] || { echo 'Compose image mismatch' >&2; exit 1; }
-"${compose[@]}" up --no-build --pull never --no-deps --detach --wait --wait-timeout 90 "$service" >&2
+"${compose[@]}" up --no-build --pull never --no-deps --detach --wait --wait-timeout 180 "$service" >&2
 [[ $(state) == "$desired" ]]
 container=$("${compose[@]}" ps -q "$service")
 [[ $(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$container") == healthy ]]
