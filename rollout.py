@@ -4,9 +4,9 @@ import sys
 
 TARGETS = {
     "frontend": ("vm01", "vm03"),
-    "learning": ("vm02", "vm03"),
-    "compliance": ("vm02", "vm03"),
-    "integrations": ("vm02", "vm03"),
+    "learning": ("vm02",),
+    "compliance": ("vm02",),
+    "integrations": ("vm02",),
 }
 
 

@@ -41,4 +41,4 @@ jobs:
               with connection.makefile("rb") as response:
                   if response.readline(32) != b"HEALTHY\n":
                       raise SystemExit("Release failed. Inspect the operator's rollout log.")
-          print(f"Healthy on both replicas: {service}@{digest}")
+          print(f"Healthy on all deployment targets: {service}@{digest}")

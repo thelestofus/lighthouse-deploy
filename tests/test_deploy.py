@@ -42,6 +42,13 @@ class RolloutTests(unittest.TestCase):
             ("vm01", "apply", OLD, NEW), ("vm03", "apply", OLD, NEW),
         ])
 
+    def test_backends_update_only_the_application_host(self):
+        for service in ("compliance", "learning", "integrations"):
+            replicas = Replicas()
+            replicas.state = {"vm02": OLD}
+            deploy(service, NEW, replicas.execute)
+            self.assertEqual(replicas.calls, [("vm02", "current"), ("vm02", "apply", OLD, NEW)])
+
     def test_failure_after_second_change_restores_both_in_reverse(self):
         replicas = Replicas("absent")
         replicas.failure = "vm03"
